@@ -50,8 +50,34 @@ export interface UploadResponse {
 export interface TranslateResponse {
     success: boolean;
     translatedText: string;
+    sourceText?: string;
     modelUsed: string;
     processingTime: number;
+    error?: string;
+}
+export interface BatchTranslateRequest {
+    files: Array<{
+        fileId: string;
+        fileName: string;
+        text: string;
+    }>;
+    sourceLanguage: string;
+    targetLanguage: string;
+    modelId: string;
+}
+export interface BatchTranslateResponse {
+    success: boolean;
+    results: Array<{
+        fileId: string;
+        fileName: string;
+        sourceText: string;
+        translatedText: string;
+        modelUsed: string;
+        processingTime: number;
+        success: boolean;
+        error?: string;
+    }>;
+    totalProcessingTime: number;
     error?: string;
 }
 export interface ConfigResponse {

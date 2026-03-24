@@ -9,6 +9,8 @@ import {
   type ConfigResponse,
   type HealthResponse,
   type UploadResponse,
+  type BatchTranslateRequest,
+  type BatchTranslateResponse,
   createErrorResponse,
 } from '@document-translator/shared';
 import { getAWSConfigService } from './services/aws-config.service';
@@ -360,6 +362,7 @@ app.post('/api/translate', async (req, res) => {
       res.json({
         success: true,
         translatedText: result.translatedText,
+        sourceText: text,
         modelUsed: result.modelUsed,
         processingTime: result.processingTime,
       });
@@ -384,6 +387,100 @@ app.post('/api/translate', async (req, res) => {
     const statusCode = getHttpStatusForErrorCode(errorResponse.error.code);
     res.status(statusCode).json(errorResponse);
   }
+});
+
+// Batch translation endpoint
+app.post('/api/translate/batch', async (req, res) => {
+  const { files, sourceLanguage, targetLanguage, modelId } = req.body as BatchTranslateRequest;
+  const batchLogger = createLogger('BatchTranslation');
+
+  if (!files || files.length === 0) {
+    res.status(400).json(createErrorResponse('EMPTY_TEXT', 'No files provided for batch translation'));
+    return;
+  }
+
+  if (!sourceLanguage || !targetLanguage) {
+    res.status(400).json(createErrorResponse('INVALID_LANGUAGE', 'Source and target languages are required'));
+    return;
+  }
+
+  const languageValidation = languageService.validateLanguageSelection(sourceLanguage, targetLanguage);
+  if (!languageValidation.isValid) {
+    const errorCode = sourceLanguage === targetLanguage ? 'SAME_LANGUAGE' : 'INVALID_LANGUAGE';
+    res.status(400).json(createErrorResponse(errorCode, languageValidation.errors.join(', ')));
+    return;
+  }
+
+  batchLogger.info('Starting batch translation', {
+    fileCount: files.length,
+    sourceLanguage,
+    targetLanguage,
+    modelId: modelId || 'nova-lite',
+  });
+
+  const startTime = Date.now();
+  const results: BatchTranslateResponse['results'] = [];
+
+  for (const file of files) {
+    const fileStartTime = Date.now();
+    try {
+      const result = await translationService.translate({
+        text: file.text,
+        sourceLanguage,
+        targetLanguage,
+        modelId: modelId || 'nova-lite',
+      });
+
+      if (result.success) {
+        results.push({
+          fileId: file.fileId,
+          fileName: file.fileName,
+          sourceText: file.text,
+          translatedText: result.translatedText,
+          modelUsed: result.modelUsed,
+          processingTime: result.processingTime,
+          success: true,
+        });
+      } else {
+        results.push({
+          fileId: file.fileId,
+          fileName: file.fileName,
+          sourceText: file.text,
+          translatedText: '',
+          modelUsed: modelId || 'nova-lite',
+          processingTime: Date.now() - fileStartTime,
+          success: false,
+          error: result.error,
+        });
+      }
+    } catch (error) {
+      const err = error instanceof Error ? error : new Error(String(error));
+      results.push({
+        fileId: file.fileId,
+        fileName: file.fileName,
+        sourceText: file.text,
+        translatedText: '',
+        modelUsed: modelId || 'nova-lite',
+        processingTime: Date.now() - fileStartTime,
+        success: false,
+        error: err.message,
+      });
+    }
+  }
+
+  const response: BatchTranslateResponse = {
+    success: results.some(r => r.success),
+    results,
+    totalProcessingTime: Date.now() - startTime,
+  };
+
+  batchLogger.info('Batch translation completed', {
+    totalFiles: files.length,
+    successCount: results.filter(r => r.success).length,
+    totalProcessingTime: response.totalProcessingTime,
+  });
+
+  res.json(response);
 });
 
 /**

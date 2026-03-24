@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 
 interface TranslationResultProps {
   translatedText: string;
+  sourceText?: string;
   sourceLanguage: string;
   targetLanguage: string;
   modelUsed: string;
@@ -14,6 +15,7 @@ interface TranslationResultProps {
  */
 export function TranslationResult({
   translatedText,
+  sourceText,
   sourceLanguage,
   targetLanguage,
   modelUsed,
@@ -21,6 +23,7 @@ export function TranslationResult({
 }: TranslationResultProps) {
   const [copySuccess, setCopySuccess] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [viewMode, setViewMode] = useState<'translated' | 'bilingual'>(sourceText ? 'bilingual' : 'translated');
 
   const handleCopyToClipboard = useCallback(async () => {
     try {
@@ -76,15 +79,69 @@ export function TranslationResult({
         </span>
       </div>
 
-      <div 
-        className="bg-gradient-to-br from-gray-50 to-gray-100/50 rounded-xl p-4 sm:p-5 mb-4 max-h-80 sm:max-h-96 overflow-y-auto border border-gray-200/50"
-        role="region"
-        aria-label="Translated text content"
-      >
-        <pre className="whitespace-pre-wrap font-sans text-gray-800 leading-relaxed text-sm sm:text-base">
-          {translatedText}
-        </pre>
-      </div>
+      {sourceText && (
+        <div className="flex mb-4 bg-gray-100 rounded-lg p-1">
+          <button
+            onClick={() => setViewMode('bilingual')}
+            className={`flex-1 py-1.5 px-3 rounded-md text-sm font-medium transition-all ${
+              viewMode === 'bilingual'
+                ? 'bg-white text-blue-700 shadow-sm'
+                : 'text-gray-600 hover:text-gray-800'
+            }`}
+          >
+            Bilingual
+          </button>
+          <button
+            onClick={() => setViewMode('translated')}
+            className={`flex-1 py-1.5 px-3 rounded-md text-sm font-medium transition-all ${
+              viewMode === 'translated'
+                ? 'bg-white text-blue-700 shadow-sm'
+                : 'text-gray-600 hover:text-gray-800'
+            }`}
+          >
+            Translation Only
+          </button>
+        </div>
+      )}
+
+      {viewMode === 'bilingual' && sourceText ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+          <div
+            className="bg-gradient-to-br from-blue-50 to-blue-100/50 rounded-xl p-4 sm:p-5 max-h-80 sm:max-h-96 overflow-y-auto border border-blue-200/50"
+            role="region"
+            aria-label="Original text content"
+          >
+            <div className="flex items-center mb-3">
+              <span className="text-xs font-semibold text-blue-600 bg-blue-100 px-2 py-0.5 rounded-full">{sourceLanguage}</span>
+            </div>
+            <pre className="whitespace-pre-wrap font-sans text-gray-800 leading-relaxed text-sm sm:text-base">
+              {sourceText}
+            </pre>
+          </div>
+          <div
+            className="bg-gradient-to-br from-green-50 to-green-100/50 rounded-xl p-4 sm:p-5 max-h-80 sm:max-h-96 overflow-y-auto border border-green-200/50"
+            role="region"
+            aria-label="Translated text content"
+          >
+            <div className="flex items-center mb-3">
+              <span className="text-xs font-semibold text-green-600 bg-green-100 px-2 py-0.5 rounded-full">{targetLanguage}</span>
+            </div>
+            <pre className="whitespace-pre-wrap font-sans text-gray-800 leading-relaxed text-sm sm:text-base">
+              {translatedText}
+            </pre>
+          </div>
+        </div>
+      ) : (
+        <div
+          className="bg-gradient-to-br from-gray-50 to-gray-100/50 rounded-xl p-4 sm:p-5 mb-4 max-h-80 sm:max-h-96 overflow-y-auto border border-gray-200/50"
+          role="region"
+          aria-label="Translated text content"
+        >
+          <pre className="whitespace-pre-wrap font-sans text-gray-800 leading-relaxed text-sm sm:text-base">
+            {translatedText}
+          </pre>
+        </div>
+      )}
 
       <div className="flex flex-col sm:flex-row gap-3">
         <button

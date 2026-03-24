@@ -4,6 +4,8 @@ import type {
   HealthResponse,
   UploadResponse,
   TranslateResponse,
+  BatchTranslateRequest,
+  BatchTranslateResponse,
   AvailableTargetLanguagesResponse,
   LanguageValidationResult,
   AWSConnectionTestResponse,
@@ -124,6 +126,16 @@ export const api = {
     }
 
     const response = await apiClient.post<TranslateResponse>('/api/translate', params);
+    return response.data;
+  },
+
+  /**
+   * Batch translate multiple files
+   */
+  async batchTranslate(params: BatchTranslateRequest): Promise<BatchTranslateResponse> {
+    const response = await apiClient.post<BatchTranslateResponse>('/api/translate/batch', params, {
+      timeout: 300000, // 5 minutes for batch
+    });
     return response.data;
   },
 

@@ -59,11 +59,8 @@ interface ClaudeResponse {
  * Gets language name by code
  */
 export function getLanguageName(code: string): string {
-  console.log(`[DEBUG] Looking up language: ${code}`);
   const language = SUPPORTED_LANGUAGES.find(l => l.code === code);
-  const name = language?.name || code;
-  console.log(`[DEBUG] Resolved to: ${name}`);
-  return name;
+  return language?.name || code;
 }
 
 /**

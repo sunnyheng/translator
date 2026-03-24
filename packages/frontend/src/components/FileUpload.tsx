@@ -3,9 +3,12 @@ import { validateFileForUpload, formatFileSize as formatSize } from '../utils';
 
 interface FileUploadProps {
   onFileSelect: (file: File) => void;
+  onFilesSelect?: (files: File[]) => void;
   acceptedFormats: string[];
   maxFileSize: number;
   selectedFile: File | null;
+  selectedFiles?: File[];
+  multiple?: boolean;
   isDisabled?: boolean;
 }
 
@@ -15,9 +18,12 @@ interface FileUploadProps {
  */
 export function FileUpload({
   onFileSelect,
+  onFilesSelect,
   acceptedFormats,
   maxFileSize,
   selectedFile,
+  selectedFiles = [],
+  multiple = false,
   isDisabled = false,
 }: FileUploadProps) {
   const [isDragging, setIsDragging] = useState(false);
@@ -65,6 +71,25 @@ export function FileUpload({
     e.stopPropagation();
   }, []);
 
+  const handleMultipleFiles = useCallback((fileList: FileList) => {
+    if (multiple && onFilesSelect) {
+      const validFiles: File[] = [];
+      for (let i = 0; i < fileList.length; i++) {
+        const validationError = validateFile(fileList[i]);
+        if (!validationError) {
+          validFiles.push(fileList[i]);
+        } else {
+          setError(`${fileList[i].name}: ${validationError}`);
+        }
+      }
+      if (validFiles.length > 0) {
+        onFilesSelect(validFiles);
+      }
+    } else if (fileList.length > 0) {
+      handleFile(fileList[0]);
+    }
+  }, [multiple, onFilesSelect, validateFile, handleFile]);
+
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -72,16 +97,16 @@ export function FileUpload({
     if (isDisabled) return;
     const files = e.dataTransfer.files;
     if (files && files.length > 0) {
-      handleFile(files[0]);
+      handleMultipleFiles(files);
     }
-  }, [isDisabled, handleFile]);
+  }, [isDisabled, handleMultipleFiles]);
 
   const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
-      handleFile(files[0]);
+      handleMultipleFiles(files);
     }
-  }, [handleFile]);
+  }, [handleMultipleFiles]);
 
   const handleClick = useCallback(() => {
     if (!isDisabled && fileInputRef.current) {
@@ -136,6 +161,7 @@ export function FileUpload({
           type="file"
           onChange={handleInputChange}
           accept={acceptedFormats.join(',')}
+          multiple={multiple}
           className="hidden"
           id="file-upload"
           disabled={isDisabled}
@@ -191,7 +217,24 @@ export function FileUpload({
         </div>
       </div>
 
-      {selectedFile && (
+      {multiple && selectedFiles.length > 0 && (
+        <div className="mt-4 space-y-2">
+          <p className="text-sm font-medium text-gray-700">{selectedFiles.length} file(s) selected:</p>
+          {selectedFiles.map((file, index) => (
+            <div key={index} className="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2 text-sm">
+              <div className="flex items-center min-w-0">
+                <svg className="w-4 h-4 text-green-500 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span className="truncate text-gray-700">{file.name}</span>
+                <span className="ml-2 text-gray-400 flex-shrink-0">{formatFileSize(file.size)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {selectedFile && !multiple && (
         <button
           type="button"
           onClick={(e) => {

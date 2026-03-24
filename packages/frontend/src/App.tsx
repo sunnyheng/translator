@@ -11,11 +11,33 @@ import {
 } from './components';
 import { api, parseApiError, ParsedError, getRetryDelayRemaining } from './utils';
 
+interface BatchFileInfo {
+  file: File;
+  fileId: string;
+  extractedText: string;
+}
+
+interface BatchResult {
+  fileId: string;
+  fileName: string;
+  sourceText: string;
+  translatedText: string;
+  modelUsed: string;
+  processingTime: number;
+  success: boolean;
+  error?: string;
+}
+
 function App() {
   const [selectedModel, setSelectedModel] = useState('nova-lite');
   const [config, setConfig] = useState<ConfigResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [configError, setConfigError] = useState<string | null>(null);
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchFiles, setBatchFiles] = useState<BatchFileInfo[]>([]);
+  const [batchResults, setBatchResults] = useState<BatchResult[]>([]);
+  const [isBatchTranslating, setIsBatchTranslating] = useState(false);
+  const [batchUploadingFiles, setBatchUploadingFiles] = useState<File[]>([]);
 
   const fileUpload = useFileUpload();
   const translation = useTranslation();
@@ -60,6 +82,50 @@ function App() {
       text: fileUpload.state.uploadedFile.extractedText,
     });
   }, [fileUpload.state.uploadedFile, languageSelection, selectedModel, translation]);
+
+  const handleBatchFilesSelect = useCallback(async (files: File[]) => {
+    setBatchUploadingFiles(files);
+    const uploaded: BatchFileInfo[] = [...batchFiles];
+    for (const file of files) {
+      try {
+        const response = await api.uploadFile(file);
+        if (response.success) {
+          uploaded.push({
+            file,
+            fileId: response.fileId,
+            extractedText: response.extractedText,
+          });
+        }
+      } catch {
+        // skip failed uploads
+      }
+    }
+    setBatchFiles(uploaded);
+    setBatchUploadingFiles([]);
+  }, [batchFiles]);
+
+  const handleBatchTranslate = useCallback(async () => {
+    if (batchFiles.length === 0) return;
+    setIsBatchTranslating(true);
+    setBatchResults([]);
+    try {
+      const response = await api.batchTranslate({
+        files: batchFiles.map(f => ({
+          fileId: f.fileId,
+          fileName: f.file.name,
+          text: f.extractedText,
+        })),
+        sourceLanguage: languageSelection.sourceLanguage,
+        targetLanguage: languageSelection.targetLanguage,
+        modelId: selectedModel,
+      });
+      setBatchResults(response.results);
+    } catch {
+      // error handled by UI
+    } finally {
+      setIsBatchTranslating(false);
+    }
+  }, [batchFiles, languageSelection, selectedModel]);
 
   const canTranslate = translation.canTranslate({
     text: fileUpload.state.uploadedFile?.extractedText,
@@ -128,8 +194,8 @@ function App() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50">
       <ProgressIndicator
-        isVisible={translation.state.isTranslating}
-        message="Translating your document..."
+        isVisible={translation.state.isTranslating || isBatchTranslating}
+        message={batchMode ? `Translating ${batchFiles.length} document(s)...` : 'Translating your document...'}
       />
 
       <header className="bg-white/80 backdrop-blur-sm border-b border-gray-200 sticky top-0 z-40">
@@ -163,8 +229,29 @@ function App() {
           </div>
         )}
 
+        <section className="mb-4 animate-fade-in-up" style={{ animationDelay: '0.05s' }}>
+          <div className="flex items-center bg-gray-100 rounded-lg p-1 max-w-xs">
+            <button
+              onClick={() => { setBatchMode(false); setBatchFiles([]); setBatchResults([]); }}
+              className={`flex-1 py-1.5 px-3 rounded-md text-sm font-medium transition-all ${
+                !batchMode ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'
+              }`}
+            >
+              Single File
+            </button>
+            <button
+              onClick={() => { setBatchMode(true); translation.reset(); fileUpload.clearFile(); }}
+              className={`flex-1 py-1.5 px-3 rounded-md text-sm font-medium transition-all ${
+                batchMode ? 'bg-white text-blue-700 shadow-sm' : 'text-gray-600 hover:text-gray-800'
+              }`}
+            >
+              Batch
+            </button>
+          </div>
+        </section>
+
         <section className="mb-6 animate-fade-in-up" style={{ animationDelay: '0.1s' }}>
-          {config && (
+          {config && !batchMode && (
             <FileUpload
               onFileSelect={handleFileSelect}
               acceptedFormats={config.supportedFormats}
@@ -173,10 +260,22 @@ function App() {
               isDisabled={translation.state.isTranslating}
             />
           )}
-          {fileUpload.state.isUploading && (
+          {config && batchMode && (
+            <FileUpload
+              onFileSelect={() => {}}
+              onFilesSelect={handleBatchFilesSelect}
+              acceptedFormats={config.supportedFormats}
+              maxFileSize={config.maxFileSize}
+              selectedFile={null}
+              selectedFiles={batchFiles.map(f => f.file)}
+              multiple={true}
+              isDisabled={isBatchTranslating}
+            />
+          )}
+          {(fileUpload.state.isUploading || batchUploadingFiles.length > 0) && (
             <div className="mt-3 flex items-center justify-center sm:justify-start text-blue-600 bg-blue-50 rounded-lg p-3 animate-pulse-soft">
               <div className="animate-spin rounded-full h-5 w-5 border-2 border-blue-600 border-t-transparent mr-3"></div>
-              <span className="text-sm font-medium">Processing document...</span>
+              <span className="text-sm font-medium">Processing document{batchMode ? 's' : ''}...</span>
             </div>
           )}
         </section>
@@ -214,23 +313,22 @@ function App() {
         <section className="animate-fade-in-up" style={{ animationDelay: '0.4s' }}>
           <div className="card p-4 sm:p-6">
             <button
-              onClick={handleTranslate}
-              disabled={!canTranslate}
-              className={`w-full py-3 sm:py-4 rounded-xl font-semibold text-base sm:text-lg transition-all duration-300 ease-out flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 ${canTranslate ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 active:from-blue-800 active:to-indigo-800 shadow-lg hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0' : 'bg-gray-300 text-gray-500 cursor-not-allowed'}`}
-              aria-busy={translation.state.isTranslating}
-              aria-disabled={!canTranslate}
+              onClick={batchMode ? handleBatchTranslate : handleTranslate}
+              disabled={batchMode ? (batchFiles.length === 0 || isBatchTranslating || !languageSelection.isValid) : !canTranslate}
+              className={`w-full py-3 sm:py-4 rounded-xl font-semibold text-base sm:text-lg transition-all duration-300 ease-out flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 ${(batchMode ? (batchFiles.length > 0 && !isBatchTranslating && languageSelection.isValid) : canTranslate) ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 active:from-blue-800 active:to-indigo-800 shadow-lg hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0' : 'bg-gray-300 text-gray-500 cursor-not-allowed'}`}
+              aria-busy={translation.state.isTranslating || isBatchTranslating}
             >
-              {translation.state.isTranslating ? (
+              {(translation.state.isTranslating || isBatchTranslating) ? (
                 <>
                   <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent mr-3"></div>
-                  <span>Translating...</span>
+                  <span>Translating{batchMode ? ` ${batchFiles.length} file(s)` : ''}...</span>
                 </>
               ) : (
                 <>
                   <svg className="w-5 h-5 sm:w-6 sm:h-6 mr-2 sm:mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
                   </svg>
-                  <span>Translate Document</span>
+                  <span>{batchMode ? `Translate ${batchFiles.length} File(s)` : 'Translate Document'}</span>
                 </>
               )}
             </button>
@@ -266,15 +364,42 @@ function App() {
           </div>
         </section>
 
-        {translation.state.result && (
+        {translation.state.result && !batchMode && (
           <section className="mt-6 animate-fade-in-up">
             <TranslationResult
               translatedText={translation.state.result.translatedText}
+              sourceText={fileUpload.state.uploadedFile?.extractedText}
               sourceLanguage={getSourceLanguageName()}
               targetLanguage={getTargetLanguageName()}
               modelUsed={getModelName()}
               processingTime={translation.state.result.processingTime}
             />
+          </section>
+        )}
+
+        {batchResults.length > 0 && batchMode && (
+          <section className="mt-6 space-y-6">
+            {batchResults.map((result, index) => (
+              <div key={result.fileId} className="animate-fade-in-up" style={{ animationDelay: `${index * 0.1}s` }}>
+                <div className="mb-2 flex items-center">
+                  <span className={`w-2 h-2 rounded-full mr-2 ${result.success ? 'bg-green-500' : 'bg-red-500'}`}></span>
+                  <span className="text-sm font-medium text-gray-700">{result.fileName}</span>
+                  {!result.success && (
+                    <span className="ml-2 text-xs text-red-500">{result.error}</span>
+                  )}
+                </div>
+                {result.success && (
+                  <TranslationResult
+                    translatedText={result.translatedText}
+                    sourceText={result.sourceText}
+                    sourceLanguage={getSourceLanguageName()}
+                    targetLanguage={getTargetLanguageName()}
+                    modelUsed={result.modelUsed}
+                    processingTime={result.processingTime}
+                  />
+                )}
+              </div>
+            ))}
           </section>
         )}
       </main>
