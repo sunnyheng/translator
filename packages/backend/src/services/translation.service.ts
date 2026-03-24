@@ -28,6 +28,8 @@ export interface TranslationOutput {
   translatedText: string;
   modelUsed: string;
   processingTime: number;
+  confidence: number;
+  detectedSourceLanguage: string;
   error?: string;
   errorCode?: TranslationErrorCode;
 }
